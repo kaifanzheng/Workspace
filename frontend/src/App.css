@@ -18,6 +18,27 @@ button {
   cursor: pointer;
 }
 
+.thinking-toggle {
+  background: transparent;
+  border: 1px solid #383842;
+  color: #a1a1aa;
+  padding: 8px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.thinking-toggle:hover {
+  background: #292933;
+}
+
+.thinking-toggle.active {
+  background: #302641;
+  border-color: #9270db;
+  color: #c4b5fd;
+}
+
 .app {
   display: flex;
   height: 100vh;

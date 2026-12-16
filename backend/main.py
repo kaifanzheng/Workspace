@@ -80,6 +80,7 @@ class ChatRequest(BaseModel):
     conversation_id: int
     message: str
     model: str = DEFAULT_MODEL
+    think: bool = False
 
 
 @app.get("/api/health")
@@ -242,6 +243,7 @@ async def chat(request: ChatRequest):
         "model": request.model,
         "messages": history,
         "stream": True,
+        "think": request.think,
         "options": {
             "num_ctx": 4096,
             "num_predict": 2048

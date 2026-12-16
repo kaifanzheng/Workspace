@@ -26,6 +26,7 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState("Checking...");
   const [model, setModel] = useState("claw-assistant");
+  const [thinking, setThinking] = useState(false);
 
   async function loadConversations() {
     const res = await fetch("/api/conversations");
@@ -92,6 +93,7 @@ function App() {
           conversation_id: activeId,
           message: text,
           model,
+          think: thinking
         }),
       });
 
@@ -314,6 +316,13 @@ function App() {
           >
             {loading ? "Generating..." : "Send"}
           </button>
+          <button
+            type="button"
+            className={`thinking-toggle ${thinking ? "active" : ""}`}
+            onClick={() => setThinking(!thinking)}
+          >
+            {thinking ? "Deep thinking: On" : "Deep thinking: Off"}
+        </button>
         </div>
 
         <footer>
