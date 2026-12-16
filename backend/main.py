@@ -1,4 +1,3 @@
-
 import json
 import os
 import aiosqlite
@@ -276,9 +275,20 @@ async def chat(request: ChatRequest):
                         except json.JSONDecodeError:
                             continue
 
-                        content = chunk.get(
-                            "message", {}
-                        ).get("content", "")
+                        if chunk.get("error"):
+                            yield "data: " + json.dumps({
+                                "error": chunk["error"]
+                            }) + "\n\n"
+                            return
+
+                        model_message = chunk.get("message", {})
+                        thinking = model_message.get("thinking", "")
+                        content = model_message.get("content", "")
+
+                        if thinking:
+                            yield "data: " + json.dumps({
+                                "thinking": thinking
+                            }) + "\n\n"
 
                         if content:
                             full_response += content
