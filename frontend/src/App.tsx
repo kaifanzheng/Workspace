@@ -32,6 +32,7 @@ type Message = {
   id?: number;
   role: "user" | "assistant";
   content: string;
+  thinking?: string;
 };
 
 // ========================================
@@ -63,6 +64,7 @@ function App() {
 
   const [navigating, setNavigating] = useState(false);
   const [error, setError] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // --------------------------------------
   // References
@@ -136,6 +138,7 @@ function App() {
       const chat = await res.json();
 
       setActiveId(chat.id);
+      setSidebarOpen(false);
       setMessages([]);
       setInput("");
       setCopiedIndex(null);
@@ -173,6 +176,7 @@ function App() {
 
       setMessages(data);
       setActiveId(id);
+      setSidebarOpen(false);
       setCopiedIndex(null);
     } catch (err) {
       setError(String(err));
@@ -219,6 +223,7 @@ function App() {
 
         conversationId = chat.id;
         setActiveId(chat.id);
+      setSidebarOpen(false);
       }
 
       setInput("");
@@ -234,6 +239,7 @@ function App() {
         {
           role: "assistant",
           content: "",
+          thinking: "",
         },
       ]);
 
@@ -280,8 +286,9 @@ function App() {
           throw new Error(data.error);
         }
 
-        if (typeof data.content === "string" &&
-            data.content.length > 0) {
+        const contentChunk = typeof data.content === "string" ? data.content : "";
+        const thinkingChunk = typeof data.thinking === "string" ? data.thinking : "";
+        if (contentChunk || thinkingChunk) {
           setMessages((previous) => {
             const updated = [...previous];
             const last = updated.length - 1;
@@ -296,7 +303,8 @@ function App() {
             updated[last] = {
               ...updated[last],
               content:
-                updated[last].content + data.content,
+                updated[last].content + contentChunk,
+              thinking: (updated[last].thinking ?? "") + thinkingChunk,
             };
 
             return updated;
@@ -527,7 +535,7 @@ function App() {
           SIDEBAR
           ================================= */}
 
-      <aside className="sidebar">
+      <aside className={`sidebar ${sidebarOpen ? "mobile-open" : ""}`}>
 
         <div className="brand">
           <span className="brand-icon">
@@ -610,6 +618,7 @@ function App() {
         {/* Header */}
 
         <header className="topbar">
+          <button className="mobile-menu" onClick={() => setSidebarOpen(v => !v)} aria-expanded={sidebarOpen} aria-label="Toggle conversation history">☰</button>
 
           <div>
             <strong>Workspace</strong>
@@ -717,6 +726,15 @@ function App() {
                       : "You"}
                   </div>
 
+                  {message.role === "assistant" && message.thinking && (
+                    <details className="thinking-panel" open>
+                      <summary className="thinking-header">
+                        <Brain size={17} />
+                        <span>{loading && index === messages.length - 1 && !message.content ? "Thinking..." : "Thinking process"}</span>
+                      </summary>
+                      <div className="thinking-content">{message.thinking}</div>
+                    </details>
+                  )}
                   {/* Message content */}
 
                   <div className="message-content">
