@@ -1,10 +1,27 @@
-import { useEffect, useState } from "react";
-import "./App.css";
+
+import { useEffect, useState, useRef } from "react";
+
+import {
+  User,
+  Sparkles,
+  Brain,
+  Send,
+  Plus,
+  Copy,
+  Check,
+  X,
+} from "lucide-react";
 
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
+
 import "highlight.js/styles/github-dark.css";
+import "./App.css";
+
+// ========================================
+// TYPES
+// ========================================
 
 type Conversation = {
   id: number;
@@ -17,7 +34,15 @@ type Message = {
   content: string;
 };
 
+// ========================================
+// MAIN APPLICATION
+// ========================================
+
 function App() {
+  // --------------------------------------
+  // State
+  // --------------------------------------
+
   const [conversations, setConversations] =
     useState<Conversation[]>([]);
 
@@ -33,72 +58,201 @@ function App() {
   const [model, setModel] = useState("claw-assistant");
   const [thinking, setThinking] = useState(false);
 
+  const [copiedIndex, setCopiedIndex] =
+    useState<number | null>(null);
+
+  const [navigating, setNavigating] = useState(false);
+  const [error, setError] = useState("");
+
+  // --------------------------------------
+  // References
+  // --------------------------------------
+
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const busyRef = useRef(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  // --------------------------------------
+  // Load conversation history
+  // --------------------------------------
+
   async function loadConversations() {
     const res = await fetch("/api/conversations");
-    if (!res.ok) throw new Error("Cannot load chats");
-    setConversations(await res.json());
+
+    if (!res.ok) {
+      throw new Error("Cannot load conversations");
+    }
+
+    const data = await res.json();
+
+    setConversations(data);
   }
+
+  // --------------------------------------
+  // Check Ollama status
+  // --------------------------------------
 
   async function checkStatus() {
     try {
       const res = await fetch("/api/health");
+
+      if (!res.ok) {
+        throw new Error("Health check failed");
+      }
+
       const data = await res.json();
 
       setStatus(
-        data.ollama === "connected" ? "Online" : "Offline"
+        data.ollama === "connected"
+          ? "Online"
+          : "Offline"
       );
     } catch {
       setStatus("Offline");
     }
   }
 
+  // --------------------------------------
+  // Create new conversation
+  // --------------------------------------
+
   async function newChat() {
-    const res = await fetch("/api/conversations", {
-      method: "POST",
-    });
+    if (busyRef.current) return;
 
-    const chat = await res.json();
+    busyRef.current = true;
+    setNavigating(true);
+    setError("");
 
-    setActiveId(chat.id);
-    setMessages([]);
+    try {
+      const res = await fetch("/api/conversations", {
+        method: "POST",
+      });
 
-    await loadConversations();
+      if (!res.ok) {
+        throw new Error("Cannot create conversation");
+      }
+
+      const chat = await res.json();
+
+      setActiveId(chat.id);
+      setMessages([]);
+      setInput("");
+      setCopiedIndex(null);
+
+      await loadConversations();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      busyRef.current = false;
+      setNavigating(false);
+    }
   }
+
+  // --------------------------------------
+  // Open existing conversation
+  // --------------------------------------
 
   async function openChat(id: number) {
-    const res = await fetch(
-      `/api/conversations/${id}/messages`
-    );
+    if (busyRef.current) return;
 
-    setMessages(await res.json());
-    setActiveId(id);
+    busyRef.current = true;
+    setNavigating(true);
+    setError("");
+
+    try {
+      const res = await fetch(
+        `/api/conversations/${id}/messages`
+      );
+
+      if (!res.ok) {
+        throw new Error("Cannot open conversation");
+      }
+
+      const data = await res.json();
+
+      setMessages(data);
+      setActiveId(id);
+      setCopiedIndex(null);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      busyRef.current = false;
+      setNavigating(false);
+    }
   }
+
+  // --------------------------------------
+  // Send message to local AI
+  // --------------------------------------
 
   async function sendMessage() {
     const text = input.trim();
 
-    if (!text || loading || activeId === null) return;
+    if (!text || busyRef.current) return;
 
-    setInput("");
+    busyRef.current = true;
     setLoading(true);
+    setError("");
+    setCopiedIndex(null);
 
-    setMessages((previous) => [
-      ...previous,
-      { role: "user", content: text },
-      { role: "assistant", content: "" },
-    ]);
+    let conversationId = activeId;
+    let messageAdded = false;
 
     try {
+      // Automatically create a conversation
+      // if one is not currently selected.
+
+      if (conversationId === null) {
+        const chatRes = await fetch(
+          "/api/conversations",
+          {
+            method: "POST",
+          }
+        );
+
+        if (!chatRes.ok) {
+          throw new Error("Cannot create conversation");
+        }
+
+        const chat = await chatRes.json();
+
+        conversationId = chat.id;
+        setActiveId(chat.id);
+      }
+
+      setInput("");
+
+      // Add user message and an empty AI response.
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          role: "user",
+          content: text,
+        },
+        {
+          role: "assistant",
+          content: "",
+        },
+      ]);
+
+      messageAdded = true;
+
+      // Send request to FastAPI.
+
       const res = await fetch("/api/chat", {
         method: "POST",
+
         headers: {
           "Content-Type": "application/json",
         },
+
         body: JSON.stringify({
-          conversation_id: activeId,
+          conversation_id: conversationId,
           message: text,
-          model,
-          think: thinking
+          model: model,
+          think: thinking,
         }),
       });
 
@@ -106,109 +260,293 @@ function App() {
         throw new Error("Chat request failed");
       }
 
+      // Read the streaming AI response.
+
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
 
       let buffer = "";
 
-      while (true) {
-        const { value, done } = await reader.read();
+      function processEvent(event: string) {
+        const line = event
+          .split("\n")
+          .find((item) => item.startsWith("data: "));
 
-        if (done) break;
+        if (!line) return;
 
-        buffer += decoder.decode(value, { stream: true });
+        const data = JSON.parse(line.slice(6));
 
-        const events = buffer.split("\n\n");
-        buffer = events.pop() ?? "";
+        if (data.error) {
+          throw new Error(data.error);
+        }
 
-        for (const event of events) {
-          const line = event
-            .split("\n")
-            .find((item) => item.startsWith("data: "));
+        if (typeof data.content === "string" &&
+            data.content.length > 0) {
+          setMessages((previous) => {
+            const updated = [...previous];
+            const last = updated.length - 1;
 
-          if (!line) continue;
+            if (
+              last < 0 ||
+              updated[last].role !== "assistant"
+            ) {
+              return previous;
+            }
 
-          const data = JSON.parse(line.slice(6));
+            updated[last] = {
+              ...updated[last],
+              content:
+                updated[last].content + data.content,
+            };
 
-          if (data.error) {
-            throw new Error(data.error);
-          }
-
-          if (data.content) {
-            setMessages((previous) => {
-              const updated = [...previous];
-              const last = updated.length - 1;
-
-              updated[last] = {
-                ...updated[last],
-                content:
-                  updated[last].content + data.content,
-              };
-
-              return updated;
-            });
-          }
+            return updated;
+          });
         }
       }
 
-      await loadConversations();
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
 
-    } catch (error) {
-      setMessages((previous) => {
-        const updated = [...previous];
-        const last = updated.length - 1;
+          if (done) break;
 
-        updated[last] = {
-          ...updated[last],
-          content:
-            "Error: " + String(error),
-        };
+          buffer += decoder.decode(value, {
+            stream: true,
+          });
 
-        return updated;
+          const events = buffer.split("\n\n");
+
+          buffer = events.pop() ?? "";
+
+          for (const event of events) {
+            processEvent(event);
+          }
+        }
+
+        buffer += decoder.decode();
+
+        if (buffer.trim()) {
+          processEvent(buffer);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+
+      // Refresh the conversation sidebar.
+
+      await loadConversations().catch((err) => {
+        setError(String(err));
       });
+
+    } catch (err) {
+      if (messageAdded) {
+        setMessages((previous) => {
+          const updated = [...previous];
+          const last = updated.length - 1;
+
+          if (
+            last >= 0 &&
+            updated[last].role === "assistant"
+          ) {
+            const existing = updated[last].content;
+
+            updated[last] = {
+              ...updated[last],
+              content:
+                existing +
+                (existing ? "\n\n" : "") +
+                "Error: " +
+                String(err),
+            };
+          }
+
+          return updated;
+        });
+      } else {
+        setError(String(err));
+      }
     } finally {
+      busyRef.current = false;
       setLoading(false);
     }
   }
 
+  // --------------------------------------
+  // Delete conversation
+  // --------------------------------------
+
   async function deleteChat(id: number) {
-    if (!confirm("Delete this conversation?")) return;
+    if (busyRef.current) return;
 
-    await fetch(`/api/conversations/${id}`, {
-      method: "DELETE",
-    });
-
-    if (activeId === id) {
-      setActiveId(null);
-      setMessages([]);
+    if (!confirm("Delete this conversation?")) {
+      return;
     }
 
-    await loadConversations();
+    busyRef.current = true;
+    setNavigating(true);
+    setError("");
+
+    try {
+      const res = await fetch(
+        `/api/conversations/${id}`,
+        {
+          method: "DELETE",
+        }
+      );
+
+      if (!res.ok) {
+        throw new Error("Cannot delete conversation");
+      }
+
+      if (activeId === id) {
+        setActiveId(null);
+        setMessages([]);
+        setCopiedIndex(null);
+      }
+
+      await loadConversations();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      busyRef.current = false;
+      setNavigating(false);
+    }
   }
 
+  // --------------------------------------
+  // Copy message
+  // --------------------------------------
+
+  async function copyMessage(
+    content: string,
+    index: number
+  ) {
+    try {
+      // Modern clipboard API works on HTTPS
+      // and localhost.
+
+      if (
+        window.isSecureContext &&
+        navigator.clipboard
+      ) {
+        await navigator.clipboard.writeText(content);
+      } else {
+        // Fallback for local HTTP LAN access.
+
+        const element =
+          document.createElement("textarea");
+
+        element.value = content;
+        element.style.position = "fixed";
+        element.style.left = "-9999px";
+
+        document.body.appendChild(element);
+
+        try {
+          element.select();
+
+          if (!document.execCommand("copy")) {
+            throw new Error("Clipboard unavailable");
+          }
+        } finally {
+          element.remove();
+        }
+      }
+
+      setCopiedIndex(index);
+
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedIndex(null);
+      }, 2000);
+
+    } catch {
+      setError(
+        "Cannot copy automatically. Please select and copy the text manually."
+      );
+    }
+  }
+
+  // --------------------------------------
+  // Initial application startup
+  // --------------------------------------
+
   useEffect(() => {
-    loadConversations().catch(console.error);
+    loadConversations().catch((err) => {
+      setError(String(err));
+    });
+
     checkStatus();
 
-    const timer = setInterval(checkStatus, 10000);
+    const timer = window.setInterval(
+      checkStatus,
+      10000
+    );
 
-    return () => clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
   }, []);
+
+  // --------------------------------------
+  // Automatic scrolling
+  // --------------------------------------
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({
+      behavior: "auto",
+      block: "end",
+    });
+  }, [messages]);
+
+  // --------------------------------------
+  // Focus input after generation
+  // --------------------------------------
+
+  useEffect(() => {
+    if (!loading && !navigating) {
+      textareaRef.current?.focus();
+    }
+  }, [loading, navigating, activeId]);
+
+  // ======================================
+  // USER INTERFACE
+  // ======================================
 
   return (
     <div className="app">
 
+      {/* =================================
+          SIDEBAR
+          ================================= */}
+
       <aside className="sidebar">
+
         <div className="brand">
-          <span className="brand-icon">✦</span>
+          <span className="brand-icon">
+            <Sparkles size={24} />
+          </span>
+
           <div>
             <strong>Claw AI Studio</strong>
             <small>Local Intelligence</small>
           </div>
         </div>
 
-        <button className="new-chat" onClick={newChat}>
-          + New conversation
+        <button
+          className="new-chat"
+          onClick={newChat}
+          disabled={loading || navigating}
+        >
+          <Plus size={18} />
+          New conversation
         </button>
 
         <div className="history-title">
@@ -216,6 +554,7 @@ function App() {
         </div>
 
         <div className="history">
+
           {conversations.map((chat) => (
             <div
               key={chat.id}
@@ -224,29 +563,54 @@ function App() {
                 (activeId === chat.id ? "active" : "")
               }
             >
-              <button onClick={() => openChat(chat.id)}>
+              <button
+                onClick={() => openChat(chat.id)}
+                disabled={loading || navigating}
+                title={chat.title}
+              >
                 {chat.title}
               </button>
 
               <button
                 className="delete"
                 onClick={() => deleteChat(chat.id)}
+                disabled={loading || navigating}
                 title="Delete conversation"
+                aria-label="Delete conversation"
               >
-                ×
+                <X size={15} />
               </button>
             </div>
           ))}
+
         </div>
 
         <div className="sidebar-footer">
-          <span className="status-dot" />
+          <span
+            className={`status-dot ${
+              status === "Online"
+                ? "online"
+                : status === "Offline"
+                ? "offline"
+                : "checking"
+            }`}
+          />
+
           Local AI · {status}
         </div>
+
       </aside>
 
+      {/* =================================
+          MAIN WORKSPACE
+          ================================= */}
+
       <main className="main">
+
+        {/* Header */}
+
         <header className="topbar">
+
           <div>
             <strong>Workspace</strong>
             <small>Private local inference</small>
@@ -255,58 +619,235 @@ function App() {
           <select
             value={model}
             onChange={(e) => setModel(e.target.value)}
+            disabled={loading || navigating}
+            aria-label="Select AI model"
           >
             <option value="claw-assistant">
               Claw Assistant
             </option>
+
             <option value="qwen3:4b">
               Qwen3 4B
             </option>
           </select>
+
         </header>
 
+        {/* Error notification */}
+
+        {error && (
+          <div className="app-error" role="alert">
+            <span>{error}</span>
+
+            <button
+              type="button"
+              onClick={() => setError("")}
+              aria-label="Dismiss error"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
+        {/* =================================
+            CHAT MESSAGES
+            ================================= */}
+
         <section className="messages">
+
           {messages.length === 0 ? (
+
+            /* Welcome screen */
+
             <div className="welcome">
-              <div className="welcome-icon">✦</div>
+
+              <div className="welcome-icon">
+                <Sparkles size={42} />
+              </div>
+
               <h1>Your local AI workspace.</h1>
+
               <p>
                 No cloud required. Your AI runs directly
                 on your MSI Claw.
               </p>
+
+              <p className="welcome-subtitle">
+                Ask a question to start a conversation.
+              </p>
+
             </div>
+
           ) : (
-          messages.map((message) => (
-            <div
-              key={message.id}
-              className={`message ${message.role}`}
-            >
-              <div className="message-content">
-                {message.role === "assistant" ? (
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    rehypePlugins={[rehypeHighlight]}
-                  >
-                    {message.content}
-                  </ReactMarkdown>
-                ) : (
-                  message.content
-                )}
+
+            /* Conversation messages */
+
+            messages.map((message, index) => (
+
+              <div
+                key={
+                  message.id !== undefined
+                    ? `saved-${message.id}`
+                    : `pending-${index}`
+                }
+                className={`message-row ${message.role}`}
+              >
+
+                {/* Sender avatar */}
+
+                <div className="message-avatar">
+
+                  {message.role === "assistant" ? (
+                    <Sparkles size={19} />
+                  ) : (
+                    <User size={19} />
+                  )}
+
+                </div>
+
+                {/* Message body */}
+
+                <div className="message-body">
+
+                  {/* Sender name */}
+
+                  <div className="message-author">
+                    {message.role === "assistant"
+                      ? "Claw Assistant"
+                      : "You"}
+                  </div>
+
+                  {/* Message content */}
+
+                  <div className="message-content">
+
+                    {message.role === "assistant" ? (
+
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        rehypePlugins={[rehypeHighlight]}
+                        components={{
+                          img: ({ alt }) => (
+                            <span>
+                              [Image: {alt || "image"}]
+                            </span>
+                          ),
+                        }}
+                      >
+                        {message.content}
+                      </ReactMarkdown>
+
+                    ) : (
+
+                      message.content
+
+                    )}
+
+                    {/* Animated typing indicator */}
+
+                    {loading &&
+                      message.role === "assistant" &&
+                      index === messages.length - 1 &&
+                      !message.content && (
+
+                        <div className="thinking-status">
+
+                          <div className="typing-indicator">
+                            <span />
+                            <span />
+                            <span />
+                          </div>
+
+                          <small>
+                            {thinking
+                              ? "Deep thinking..."
+                              : "Generating response..."}
+                          </small>
+
+                        </div>
+
+                    )}
+
+                  </div>
+
+                  {/* Assistant message actions */}
+
+                  {message.role === "assistant" &&
+                    message.content &&
+                    !(loading &&
+                      index === messages.length - 1) && (
+
+                      <div className="message-actions">
+
+                        <button
+                          type="button"
+                          className="message-action"
+                          onClick={() =>
+                            copyMessage(
+                              message.content,
+                              index
+                            )
+                          }
+                          title="Copy response"
+                        >
+
+                          {copiedIndex === index ? (
+                            <>
+                              <Check size={15} />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy size={15} />
+                              <span>Copy</span>
+                            </>
+                          )}
+
+                        </button>
+
+                      </div>
+
+                  )}
+
+                </div>
+
               </div>
-            </div>
-          ))
+
+            ))
+
           )}
+
+          {/* Automatic scroll target */}
+
+          <div
+            ref={messagesEndRef}
+            className="messages-end"
+          />
+
         </section>
 
+        {/* =================================
+            MESSAGE COMPOSER
+            ================================= */}
+
         <div className="composer">
+
           <textarea
+            ref={textareaRef}
             value={input}
             placeholder="Ask your local AI anything..."
-            onChange={(e) => setInput(e.target.value)}
+            rows={3}
+            aria-label="Your message"
+
+            onChange={(e) =>
+              setInput(e.target.value)
+            }
+
             onKeyDown={(e) => {
               if (
                 e.key === "Enter" &&
-                !e.shiftKey
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
               ) {
                 e.preventDefault();
                 sendMessage();
@@ -314,25 +855,70 @@ function App() {
             }}
           />
 
-          <button
-            onClick={sendMessage}
-            disabled={loading || !input.trim() || activeId === null}
-          >
-            {loading ? "Generating..." : "Send"}
-          </button>
-          <button
-            type="button"
-            className={`thinking-toggle ${thinking ? "active" : ""}`}
-            onClick={() => setThinking(!thinking)}
-          >
-            {thinking ? "Deep thinking: On" : "Deep thinking: Off"}
-        </button>
+          <div className="composer-toolbar">
+
+            {/* Deep thinking toggle */}
+
+            <button
+              type="button"
+              className={`thinking-toggle ${
+                thinking ? "active" : ""
+              }`}
+              onClick={() =>
+                setThinking((previous) => !previous)
+              }
+              disabled={loading || navigating}
+              aria-pressed={thinking}
+              title={
+                thinking
+                  ? "Disable deep thinking"
+                  : "Enable deep thinking"
+              }
+            >
+
+              <Brain size={17} />
+
+              <span>
+                {thinking
+                  ? "Deep thinking: On"
+                  : "Deep thinking: Off"}
+              </span>
+
+            </button>
+
+            {/* Send button */}
+
+            <button
+              type="button"
+              className="send-button"
+              onClick={sendMessage}
+              disabled={
+                loading ||
+                navigating ||
+                !input.trim()
+              }
+            >
+
+              <Send size={17} />
+
+              <span>
+                {loading ? "Generating..." : "Send"}
+              </span>
+
+            </button>
+
+          </div>
+
         </div>
+
+        {/* Footer */}
 
         <footer>
           Powered by Ollama · Running locally on your MSI Claw
         </footer>
+
       </main>
+
     </div>
   );
 }
