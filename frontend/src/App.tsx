@@ -543,8 +543,8 @@ function App() {
           </span>
 
           <div>
-            <strong>Claw AI Studio</strong>
-            <small>Local Intelligence</small>
+            <strong>Kai Local Assistant</strong>
+            <small>it's very cheap</small>
           </div>
         </div>
 
