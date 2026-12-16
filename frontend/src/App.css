@@ -279,3 +279,140 @@ button {
     padding: 20px 15px;
   }
 }
+
+
+.message-content {
+  text-align: left;
+  line-height: 1.75;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}
+
+.message-content p {
+  margin: 0 0 12px;
+}
+
+.message-content p:last-child {
+  margin-bottom: 0;
+}
+
+.message.user .message-content {
+  white-space: pre-wrap;
+}
+
+.message-content strong {
+  font-weight: 600;
+  color: #f4f4f5;
+}
+
+.message-content em {
+  color: #d4d4d8;
+}
+
+.message-content h1,
+.message-content h2,
+.message-content h3,
+.message-content h4 {
+  color: #f4f4f5;
+  margin-top: 24px;
+  margin-bottom: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.message-content h1 {
+  font-size: 24px;
+}
+
+.message-content h2 {
+  font-size: 20px;
+}
+
+.message-content h3 {
+  font-size: 17px;
+}
+
+.message-content ul,
+.message-content ol {
+  padding-left: 24px;
+  margin: 12px 0;
+}
+
+.message-content li {
+  margin-bottom: 6px;
+}
+
+.message-content li::marker {
+  color: #a78bfa;
+}
+
+.message-content pre {
+  background: #16161d;
+  border: 1px solid #34343e;
+  border-radius: 10px;
+  padding: 16px;
+  margin: 16px 0;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.message-content code {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 13px;
+}
+
+.message-content :not(pre) > code {
+  background: #2b2736;
+  color: #c4b5fd;
+  padding: 3px 6px;
+  border-radius: 4px;
+}
+
+.message-content pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.message-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 16px 0;
+  font-size: 14px;
+}
+
+.message-content th,
+.message-content td {
+  border: 1px solid #383842;
+  padding: 10px 14px;
+  text-align: left;
+}
+
+.message-content th {
+  background: #25252e;
+  font-weight: 600;
+}
+
+.message-content tr:nth-child(even) {
+  background: #1c1c23;
+}
+
+.message-content blockquote {
+  border-left: 3px solid #9270db;
+  padding: 8px 16px;
+  margin: 16px 0;
+  color: #a1a1aa;
+  background: #1c1b24;
+}
+
+.message-content a {
+  color: #a78bfa;
+  text-decoration: underline;
+}
+
+.message-content hr {
+  border: none;
+  border-top: 1px solid #383842;
+  margin: 24px 0;
+}
