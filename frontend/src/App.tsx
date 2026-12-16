@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import "./App.css";
 
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import rehypeHighlight from "rehype-highlight";
+import "highlight.js/styles/github-dark.css";
+
 type Conversation = {
   id: number;
   title: string;
@@ -271,26 +276,25 @@ function App() {
               </p>
             </div>
           ) : (
-            messages.map((message, index) => (
-              <div
-                key={message.id ?? index}
-                className={"message " + message.role}
-              >
-                <div className="avatar">
-                  {message.role === "user" ? "Y" : "✦"}
-                </div>
-
-                <div className="message-content">
-                  <strong>
-                    {message.role === "user"
-                      ? "You"
-                      : "Claw Assistant"}
-                  </strong>
-
-                  <p>{message.content}</p>
-                </div>
+          messages.map((message) => (
+            <div
+              key={message.id}
+              className={`message ${message.role}`}
+            >
+              <div className="message-content">
+                {message.role === "assistant" ? (
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    rehypePlugins={[rehypeHighlight]}
+                  >
+                    {message.content}
+                  </ReactMarkdown>
+                ) : (
+                  message.content
+                )}
               </div>
-            ))
+            </div>
+          ))
           )}
         </section>
 
